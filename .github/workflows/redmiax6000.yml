@@ -28,7 +28,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 350
     steps:
       - name: Checkout Projects
         uses: actions/checkout@v7.0.1
@@ -89,6 +89,25 @@ jobs:
         run: |
           git clone --depth 1 -b "$REPO_BRANCH" "$OWRT_URL" ./owrt
 
+      - name: Restore ccache
+        id: ccache-restore
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: owrt/.ccache
+          key: redmiax6000-ccache-${{ runner.os }}-${{ hashFiles('Config/redmiax6000.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            redmiax6000-ccache-${{ runner.os }}-${{ hashFiles('Config/redmiax6000.txt') }}-
+            redmiax6000-ccache-${{ runner.os }}-
+
+      - name: Restore downloaded sources
+        id: dl-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: owrt/dl
+          key: redmiax6000-dl-${{ runner.os }}-${{ hashFiles('Config/redmiax6000.txt', 'Scripts/Settings.sh', 'Scripts/Plugins.sh') }}
+          restore-keys: |
+            redmiax6000-dl-${{ runner.os }}-
+
       - name: Load custom feeds
         run: |
           cd ./owrt
@@ -110,6 +129,7 @@ jobs:
 
       - name: Custom Settings
         run: |
+          set -euo pipefail
           cd ./owrt
           rm -rf ./tmp* ./.config*
           if [[ -f "$GITHUB_WORKSPACE/Config/$OWRT_TARGET.txt" ]]; then
@@ -119,27 +139,58 @@ jobs:
             cat "$GITHUB_WORKSPACE/Config/redmiax6000.txt" >> .config
           fi
           $GITHUB_WORKSPACE/Scripts/Extras.sh
-          make defconfig
-
-      - name: Cleanup Toolchain
-        run: |
-          cd ./owrt
-          make dirclean
+          rust_makefile=feeds/packages/lang/rust/Makefile
+          if [[ -f "$rust_makefile" ]]; then
+            sed -i 's/llvm.download-ci-llvm=true/llvm.download-ci-llvm=false/g' "$rust_makefile"
+          fi
+          defconfig_log="$(mktemp)"
+          make defconfig 2>&1 | tee "$defconfig_log"
+          if grep -qE '(^|[[:space:]])error:|recursive dependency detected' "$defconfig_log"; then
+            echo "::error::make defconfig reported Kconfig errors"
+            rm -f "$defconfig_log"
+            exit 1
+          fi
+          rm -f "$defconfig_log"
 
       - name: Download Packages
         run: |
           cd ./owrt
           make download -j$(($(nproc)+1))
 
+      - name: Save downloaded sources
+        if: steps.dl-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: owrt/dl
+          key: redmiax6000-dl-${{ runner.os }}-${{ hashFiles('Config/redmiax6000.txt', 'Scripts/Settings.sh', 'Scripts/Plugins.sh') }}
+
       - name: Compile Firmware
+        env:
+          CCACHE_COMPRESS: '1'
+          CCACHE_COMPRESSLEVEL: '6'
+          CCACHE_MAXSIZE: '2G'
         run: |
+          set -euo pipefail
           cd ./owrt
-          make -j $(($(nproc)+1)) BUILD_LOG=1 || make -j$(nproc) V=s BUILD_LOG=1 || make -j1 V=s BUILD_LOG=1
+          mkdir -p ./.ccache
+          make -j"$(nproc)" BUILD_LOG=1 || make -j1 V=s BUILD_LOG=1
+          if [[ -x ./staging_dir/host/bin/ccache ]]; then
+            ./staging_dir/host/bin/ccache -s || true
+          fi
           echo "======================="
           df -h
           echo "======================="
           du -h --max-depth=1
           echo "======================="
+
+      - name: Save ccache
+        if: ${{ !cancelled() && steps.ccache-restore.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: owrt/.ccache
+          key: redmiax6000-ccache-${{ runner.os }}-${{ hashFiles('Config/redmiax6000.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Package Firmware
         run: |
