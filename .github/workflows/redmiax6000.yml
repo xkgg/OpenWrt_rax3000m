@@ -120,12 +120,14 @@ jobs:
 
       - name: Custom Scripts
         run: |
+          set -euo pipefail
           cd ./owrt
-          $GITHUB_WORKSPACE/Scripts/Settings.sh
+          bash -e "$GITHUB_WORKSPACE/Scripts/Settings.sh"
           ./scripts/feeds update -i -a
           ./scripts/feeds install -a
+          find package/feeds -xtype l -delete
           cd ./package
-          $GITHUB_WORKSPACE/Scripts/Plugins.sh
+          bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh"
 
       - name: Custom Settings
         run: |

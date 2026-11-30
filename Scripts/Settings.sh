@@ -5,6 +5,10 @@ find ./feeds/luci/ -type d \( -name '*design*' -o -name '*openclash*' \) -prune 
 #删除冲突argon插件附属inas
 
 rm -rf feeds/smpackage/{base-files,dnsmasq,firewall*,fullconenat,libnftnl,nftables,ppp,opkg,ucl,upx,vsftpd-alt,miniupnpd-iptables,wireless-regdb}
+# 删除 feeds/smpackage 中与官方源冲突、存在循环依赖或缺失依赖的软件包
+rm -rf feeds/smpackage/{alist,luci-app-alist,luci-app-openlist,frp}
+rm -rf feeds/smpackage/{UA2F,oaf,open-app-filter,openwrt-minieap,openwrt-natmap,luci-app-natmap,luci-app-ipsec-server,luci-app-nat6-helper,luci-app-torbp,luci-app-socat}
+rm -rf feeds/smpackage/{kaiplus,luci-app-kaiplus,luci-app-bandwidthd,luci-app-dogcom,luci-app-gowebdav,luci-app-nginx-pingos,luci-app-sunpanel,sunpanel,natflow}
 # 删除引起 Kconfig 递归依赖 (recursive dependency detected) 的软件包
 rm -rf feeds/packages/net/{dnsdist,snort3,knot-resolver,openappid}
 # Keep mihomo as a single provider to avoid a luci-app-fchomo Kconfig cycle.
