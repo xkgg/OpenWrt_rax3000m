@@ -31,10 +31,10 @@ sed -i "s/hostname='.*'/hostname='$OWRT_NAME'/g" ./package/base-files/files/bin/
 #修改默认wifi名称ssid为 hanwckf源码修改  ssid="ImmortalWrt-2.4G"
 # Preserve upstream SSIDs unless a caller explicitly supplies a custom value.
 if [[ -n ${OWRT_wifi_ssid:-} ]]; then
-  ssid_escaped=$(printf '%s' "$OWRT_wifi_ssid" | sed 's/[\\&|]/\\&/g')
+  ssid_escaped=$(printf '%s' "$OWRT_wifi_ssid" | sed 's/[\\&~]/\\&/g')
   for wifi_script in ./package/kernel/mac80211/files/lib/wifi/mac80211.sh ./package/mtk/applications/mtwifi-cfg/files/mtwifi.sh; do
     if [[ -f "$wifi_script" ]]; then
-      sed -i -E "s|ssid=('[^']*'|\"[^\"]*\")|ssid=\"$ssid_escaped\"|g" "$wifi_script"
+      sed -i -E "s~ssid=('[^']*'|\"[^\"]*\")~ssid=\"$ssid_escaped\"~g" "$wifi_script"
     fi
   done
 fi
