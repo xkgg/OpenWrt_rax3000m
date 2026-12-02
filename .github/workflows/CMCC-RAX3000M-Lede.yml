@@ -90,7 +90,7 @@ jobs:
       - name: Clone firmware source
         run: |
           set -euo pipefail
-          git clone --depth 1 --single-branch --branch "$REPO_BRANCH" "$OWRT_URL" owrt
+          git clone --depth 30 --single-branch --branch "$REPO_BRANCH" "$OWRT_URL" owrt
           echo "OWRT_COMMIT=$(git -C owrt rev-parse HEAD)" >> "$GITHUB_ENV"
           echo 'src-git smpackage https://github.com/kenzok8/small' >> owrt/feeds.conf.default
 
@@ -193,6 +193,12 @@ jobs:
           find . -maxdepth 1 -type f ! -name sha256sums -print0 \
             | sort -z | xargs -0 sha256sum > sha256sums
 
+      - name: Generate release notes
+        working-directory: owrt
+        run: |
+          set -euo pipefail
+          bash -e "$GITHUB_WORKSPACE/Scripts/ReleaseNotes.sh"
+
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -215,17 +221,7 @@ jobs:
           make_latest: "true"
           files: owrt/upload/*
           fail_on_unmatched_files: true
-          body: |
-            本固件包可能包含多个设备，请按设备型号和闪存类型选择对应固件。
-            源码：${{ env.OWRT_URL }}
-            分支：${{ env.REPO_BRANCH }}
-            源码提交：${{ env.OWRT_COMMIT }}
-            平台：${{ env.OWRT_TARGET }}
-            设备：${{ env.OWRT_TYPE }}
-            管理地址：${{ env.OWRT_IP }}
-            主机名：${{ env.OWRT_NAME }}
-            登录密码沿用上游源码默认设置，本流程不修改密码。
-            下载后请使用 sha256sums 校验文件。
+          body_path: owrt/release.md
 
       - name: Cleanup old releases (keep 3 days)
         if: github.event_name == 'schedule' || inputs.publish
