@@ -59,12 +59,75 @@ case "$target_name" in
     ;;
 esac
 
+# 探测 Linux 内核版本
+kernel_version="${OWRT_KERNEL_VER:-}"
+
+# 1. 尝试从 build_dir 目录下的 utsrelease.h 获取 (编译产物最准确的完整小版本号，例如 6.6.66)
+if [[ -z "$kernel_version" ]]; then
+  uts_file=$(find build_dir/target-* -type f -path "*/linux-*/include/generated/utsrelease.h" 2>/dev/null | head -n 1 || true)
+  if [[ -n "$uts_file" && -f "$uts_file" ]]; then
+    kernel_version=$(sed -nE 's/.*UTS_RELEASE[[:space:]]+"([^"]+)".*/\1/p' "$uts_file" || true)
+  fi
+fi
+
+# 2. 尝试从 manifest 文件获取 (例如 bin/targets/*/*/*.manifest)
+if [[ -z "$kernel_version" ]]; then
+  manifest_file=$(find bin/targets -type f -name "*.manifest" 2>/dev/null | head -n 1 || true)
+  if [[ -n "$manifest_file" && -f "$manifest_file" ]]; then
+    kernel_version=$(awk '$1=="kernel" {print $3}' "$manifest_file" 2>/dev/null | cut -d'-' -f1 || true)
+  fi
+fi
+
+# 3. 尝试从编译生成的 packages 目录下 kernel 包名获取 (例如 kernel_6.6.66-1-xxx.ipk)
+if [[ -z "$kernel_version" ]]; then
+  kernel_pkg=$(find bin -type f \( -name "kernel_*.ipk" -o -name "kernel_*.apk" \) 2>/dev/null | head -n 1 || true)
+  if [[ -n "$kernel_pkg" ]]; then
+    kernel_version=$(basename "$kernel_pkg" | sed -nE 's/^kernel_([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p' || true)
+  fi
+fi
+
+# 4. 尝试从 include/kernel-version.mk 提取
+if [[ -z "$kernel_version" ]]; then
+  target_makefile=$(find target/linux -maxdepth 2 -name Makefile 2>/dev/null | head -n 1 || true)
+  patch_ver=$(grep -E '^KERNEL_PATCHVER:=' "${target_makefile:-}" 2>/dev/null | cut -d'=' -f2 | tr -d ' ' || true)
+  if [[ -n "$patch_ver" && -f "include/kernel-version.mk" ]]; then
+    sub_ver=$(grep -E "^LINUX_VERSION-${patch_ver} = " include/kernel-version.mk 2>/dev/null | cut -d'=' -f2 | tr -d ' ' || true)
+    if [[ -n "$sub_ver" ]]; then
+      kernel_version="${patch_ver}${sub_ver}"
+    else
+      kernel_version="${patch_ver}.x"
+    fi
+  elif [[ -n "$patch_ver" ]]; then
+    kernel_version="${patch_ver}.x"
+  fi
+fi
+
+# 5. 尝试从 .config 中提取
+if [[ -z "$kernel_version" && -f ".config" ]]; then
+  kernel_cfg=$(grep -E '^CONFIG_LINUX_[0-9]+_[0-9]+=y' .config 2>/dev/null | head -n 1 | sed -nE 's/^CONFIG_LINUX_([0-9]+)_([0-9]+)=y/\1.\2/p' || true)
+  if [[ -n "$kernel_cfg" ]]; then
+    kernel_version="${kernel_cfg}.x"
+  fi
+fi
+
+# 6. 兜底回退：从分支名中提取 (例如 openwrt-24.10-6.6 -> 6.6)
+if [[ -z "$kernel_version" ]]; then
+  if [[ "$branch_name" =~ [0-9]+\.[0-9]+ ]]; then
+    branch_kernel=$(echo "$branch_name" | grep -oE '[0-9]+\.[0-9]+' | tail -n 1 || true)
+    if [[ -n "$branch_kernel" ]]; then
+      kernel_version="${branch_kernel}.x"
+    fi
+  fi
+fi
+kernel_version="${kernel_version:-6.6.x}"
+
 cat <<EOF > release.md
 ### 固件信息
 
 | 属性 | 参数 |
 | :--- | :--- |
 | **设备型号** | ${device_desc} |
+| **内核版本** | Linux \`${kernel_version}\` |
 | **源码仓库** | [${repo_name}](${repo_clean_url}) (${branch_name}) |
 | **源码提交** | [\`${commit_short}\`](${repo_clean_url}/commit/${commit_hash}) |
 | **后台地址** | \`${ip_addr}\` |
