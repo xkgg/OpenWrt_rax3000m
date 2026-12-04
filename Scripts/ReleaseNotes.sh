@@ -121,6 +121,11 @@ if [[ -z "$kernel_version" ]]; then
 fi
 kernel_version="${kernel_version:-6.6.x}"
 
+# 导出到 GITHUB_ENV，供后续步骤（如 Release 标题）直接使用
+if [[ -n "${GITHUB_ENV:-}" && -f "$GITHUB_ENV" ]]; then
+  echo "OWRT_KERNEL_VER=${kernel_version}" >> "$GITHUB_ENV"
+fi
+
 cat <<EOF > release.md
 ### 固件信息
 

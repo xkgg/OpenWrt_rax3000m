@@ -86,6 +86,8 @@ jobs:
           echo "OWRT_SOURCE=$source_name" >> "$GITHUB_ENV"
           echo "OWRT_TYPE=${devices:-mediatek/filogic (see profiles.json)}" >> "$GITHUB_ENV"
           echo "OWRT_DATE=$(date +'%Y.%m.%d_%H.%M.%S')" >> "$GITHUB_ENV"
+          kernel_ver=$(echo "$REPO_BRANCH" | grep -oE '[0-9]+\.[0-9]+' | tail -n 1 || true)
+          echo "OWRT_KERNEL_VER=${kernel_ver:-6.6}" >> "$GITHUB_ENV"
 
       - name: Clone firmware source
         run: |
@@ -192,6 +194,12 @@ jobs:
           rm -f sha256sums
           find . -maxdepth 1 -type f ! -name sha256sums -print0 \
             | sort -z | xargs -0 sha256sum > sha256sums
+          # 提取内核版本供后续 Release 使用
+          uts_file=$(find ../build_dir/target-* -type f -path "*/linux-*/include/generated/utsrelease.h" 2>/dev/null | head -n 1 || true)
+          if [[ -n "$uts_file" ]]; then
+            kernel_ver=$(sed -nE 's/.*UTS_RELEASE[[:space:]]+"([^"]+)".*/\1/p' "$uts_file" || true)
+            [[ -n "$kernel_ver" ]] && echo "OWRT_KERNEL_VER=$kernel_ver" >> "$GITHUB_ENV"
+          fi
 
       - name: Generate release notes
         working-directory: owrt
@@ -215,7 +223,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ env.OWRT_TARGET }}_${{ env.OWRT_SOURCE }}_${{ env.OWRT_DATE }}
           target_commitish: ${{ github.sha }}
-          name: RAX3000M ${{ env.OWRT_DATE }}
+          name: RAX3000M [Linux ${{ env.OWRT_KERNEL_VER }}] ${{ env.OWRT_DATE }}
           draft: false
           prerelease: false
           make_latest: "true"
