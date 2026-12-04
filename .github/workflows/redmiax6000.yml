@@ -116,7 +116,7 @@ jobs:
       - name: Load custom feeds
         run: |
           cd ./owrt
-          echo 'src-git smpackage https://github.com/kenzok8/small-package' >> feeds.conf.default
+          echo 'src-git smpackage https://github.com/kenzok8/small' >> feeds.conf.default
 
       - name: Update Feeds
         run: |
@@ -131,6 +131,7 @@ jobs:
           ./scripts/feeds update -i -a
           ./scripts/feeds install -a
           find package/feeds -xtype l -delete
+          find package/feeds/ -iname "*mentohust*" -exec rm -rf {} + || true
           cd ./package
           bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh"
 
