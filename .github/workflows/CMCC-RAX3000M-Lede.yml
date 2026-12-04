@@ -203,6 +203,8 @@ jobs:
 
       - name: Generate release notes
         working-directory: owrt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           bash -e "$GITHUB_WORKSPACE/Scripts/ReleaseNotes.sh"

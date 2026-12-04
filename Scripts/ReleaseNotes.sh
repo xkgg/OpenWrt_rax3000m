@@ -17,20 +17,66 @@ build_date_formatted="${build_date//_/ }"
 commit_hash="${OWRT_COMMIT:-$(git rev-parse HEAD 2>/dev/null || echo 'unknown')}"
 commit_short="${commit_hash:0:8}"
 
-# 获取上游源码最近提交日志 (最多10条)
-upstream_commits=$(git log -10 --pretty=format:"- %s ([%h](${repo_clean_url}/commit/%H))" 2>/dev/null || echo "- 暂无可用提交日志")
+# 获取上游源码更新日志 (带时间日期，若无最新更新则不显示)
+log_days="${UPSTREAM_LOG_DAYS:-7}"
+upstream_commits=""
 
-# 获取本仓库工作流与配置最近提交 (最多5条)
+# 1. 尝试比对上一版本 Release 中的上游 commit (若 gh 命令行工具可用且有权限)
+last_release_commit=""
+if command -v gh >/dev/null 2>&1 && [[ -n "${GITHUB_REPOSITORY:-}" ]]; then
+  last_release_commit=$(gh release view --repo "$GITHUB_REPOSITORY" --json body -q .body 2>/dev/null | grep -oE "${repo_clean_url}/commit/[0-9a-f]{40}" | head -n 1 | awk -F'/' '{print $NF}' || true)
+fi
+
+if [[ -n "$last_release_commit" && "$last_release_commit" == "$commit_hash" ]]; then
+  # 当前源码 commit 与上一次发布完全一致，说明自上次发布以来无任何新更新
+  upstream_commits=""
+elif [[ -n "$last_release_commit" ]] && git rev-parse --verify "${last_release_commit}^{commit}" >/dev/null 2>&1; then
+  # 自上一版发布以来的增量提交日志 (最多15条，带 YYYY-MM-DD 提交日期)
+  upstream_commits=$(git log "${last_release_commit}..HEAD" -15 --date=format:'%Y-%m-%d' --pretty=format:"- [%cd] %s ([%h](${repo_clean_url}/commit/%H))" 2>/dev/null || true)
+fi
+
+# 2. 若无法获取上一版本记录或没有增量信息，按最近天数筛选 (默认最近 $log_days 天，若在此期间无更新则为空)
+if [[ -z "$upstream_commits" && -z "$last_release_commit" ]]; then
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    upstream_commits=$(git log -10 --since="${log_days} days ago" --date=format:'%Y-%m-%d' --pretty=format:"- [%cd] %s ([%h](${repo_clean_url}/commit/%H))" 2>/dev/null || true)
+  fi
+fi
+
+# 构造上游更新日志 Markdown 模块（无最新更新时为空，不占页面空间）
+upstream_section=""
+if [[ -n "$upstream_commits" ]]; then
+  upstream_section=$(cat <<EOF
+
+---
+
+### 上游源码更新日志 (Recent Commits)
+${upstream_commits}
+EOF
+)
+fi
+
+# 获取本仓库工作流与配置最近提交 (最多5条，带 YYYY-MM-DD 提交日期)
 server_url="${GITHUB_SERVER_URL:-https://github.com}"
 repo_path="${GITHUB_REPOSITORY:-}"
+workflow_commits=""
 if [[ -n "${GITHUB_WORKSPACE:-}" && -d "${GITHUB_WORKSPACE}/.git" ]]; then
   if [[ -n "$repo_path" ]]; then
-    workflow_commits=$(git -C "$GITHUB_WORKSPACE" log -5 --pretty=format:"- %s ([%h](${server_url}/${repo_path}/commit/%H))" 2>/dev/null || echo "- 暂无记录")
+    workflow_commits=$(git -C "$GITHUB_WORKSPACE" log -5 --date=format:'%Y-%m-%d' --pretty=format:"- [%cd] %s ([%h](${server_url}/${repo_path}/commit/%H))" 2>/dev/null || true)
   else
-    workflow_commits=$(git -C "$GITHUB_WORKSPACE" log -5 --pretty=format:"- %s (%h)" 2>/dev/null || echo "- 暂无记录")
+    workflow_commits=$(git -C "$GITHUB_WORKSPACE" log -5 --date=format:'%Y-%m-%d' --pretty=format:"- [%cd] %s (%h)" 2>/dev/null || true)
   fi
-else
-  workflow_commits="- 暂无记录"
+fi
+
+workflow_section=""
+if [[ -n "$workflow_commits" ]]; then
+  workflow_section=$(cat <<EOF
+
+---
+
+### 本仓库配置与脚本变动
+${workflow_commits}
+EOF
+)
 fi
 
 # 获取文件校验信息
@@ -148,16 +194,8 @@ cat <<EOF > release.md
 - **存储共享**：OpenList（Alist v3 文件列表）、文件传输管理、DiskMan 磁盘管理
 - **穿透远程**：FRP 内网穿透、DDNS-Go 动态域名解析、TTYD 终端命令行
 - **网络工具**：网络唤醒（WoL）、UPnP 端口映射服务
-
----
-
-### 上游源码更新日志 (Recent Commits)
-${upstream_commits}
-
----
-
-### 本仓库配置与脚本变动
-${workflow_commits}
+${upstream_section}
+${workflow_section}
 
 ---
 
