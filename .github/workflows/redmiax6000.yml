@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
-      - name: Checkout Projects
+      - name: 检出项目
         uses: actions/checkout@v7.0.1
 
       - name: 初始化环境
@@ -60,7 +60,7 @@ jobs:
           sudo ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
           df -h
 
-      - name: 初始化值
+      - name: 初始化构建信息
         run: |
           source_name="${OWRT_URL##*/}"
           source_name="${source_name%.git}"
@@ -83,18 +83,18 @@ jobs:
           echo "OWRT_PW=$OWRT_PW" >> $GITHUB_ENV
           echo "OWRT_IP=$OWRT_IP" >> $GITHUB_ENV
 
-      - name: Check Scripts
+      - name: 检查脚本
         run: |
           cd ./Scripts
           dos2unix ./*.sh
           chmod +x ./*.sh
 
-      - name: Clone OWRT Code
+      - name: 克隆固件源码
         run: |
           git clone --depth 30 --single-branch --branch "$REPO_BRANCH" "$OWRT_URL" ./owrt
           echo "OWRT_COMMIT=$(git -C ./owrt rev-parse HEAD)" >> "$GITHUB_ENV"
 
-      - name: Restore ccache
+      - name: 恢复编译缓存
         id: ccache-restore
         uses: actions/cache/restore@v6.1.0
         with:
@@ -104,7 +104,7 @@ jobs:
             redmiax6000-ccache-${{ runner.os }}-${{ hashFiles('Config/redmiax6000.txt') }}-
             redmiax6000-ccache-${{ runner.os }}-
 
-      - name: Restore downloaded sources
+      - name: 恢复下载缓存
         id: dl-cache
         uses: actions/cache/restore@v6.1.0
         with:
@@ -113,17 +113,17 @@ jobs:
           restore-keys: |
             redmiax6000-dl-${{ runner.os }}-
 
-      - name: Load custom feeds
+      - name: 加载自定义软件源
         run: |
           cd ./owrt
           echo 'src-git smpackage https://github.com/kenzok8/small' >> feeds.conf.default
 
-      - name: Update Feeds
+      - name: 更新软件源
         run: |
           cd ./owrt
           ./scripts/feeds update -a
 
-      - name: Custom Scripts
+      - name: 执行自定义脚本
         run: |
           set -euo pipefail
           cd ./owrt
@@ -135,7 +135,7 @@ jobs:
           cd ./package
           bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh"
 
-      - name: Custom Settings
+      - name: 应用自定义设置
         run: |
           set -euo pipefail
           cd ./owrt
@@ -160,12 +160,12 @@ jobs:
           fi
           rm -f "$defconfig_log"
 
-      - name: Download Packages
+      - name: 下载软件包
         run: |
           cd ./owrt
           make download -j$(($(nproc)+1))
 
-      - name: Save downloaded sources
+      - name: 保存下载缓存
         if: steps.dl-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
@@ -173,7 +173,7 @@ jobs:
           path: owrt/dl
           key: redmiax6000-dl-${{ runner.os }}-${{ hashFiles('Config/redmiax6000.txt', 'Scripts/Settings.sh', 'Scripts/Plugins.sh') }}
 
-      - name: Compile Firmware
+      - name: 编译固件
         env:
           CCACHE_COMPRESS: '1'
           CCACHE_COMPRESSLEVEL: '6'
@@ -192,7 +192,7 @@ jobs:
           du -h --max-depth=1
           echo "======================="
 
-      - name: Save ccache
+      - name: 保存编译缓存
         if: ${{ !cancelled() && steps.ccache-restore.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
@@ -200,7 +200,7 @@ jobs:
           path: owrt/.ccache
           key: redmiax6000-ccache-${{ runner.os }}-${{ hashFiles('Config/redmiax6000.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Package Firmware
+      - name: 打包固件
         run: |
           set -euo pipefail
           cd ./owrt && mkdir -p ./upload
@@ -223,7 +223,7 @@ jobs:
             [[ -n "$kernel_ver" ]] && echo "OWRT_KERNEL_VER=$kernel_ver" >> "$GITHUB_ENV"
           fi
 
-      - name: Generate release notes
+      - name: 生成发布说明
         working-directory: owrt
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -231,7 +231,7 @@ jobs:
           set -euo pipefail
           bash -e "$GITHUB_WORKSPACE/Scripts/ReleaseNotes.sh"
 
-      - name: Release Firmware
+      - name: 发布固件
         uses: softprops/action-gh-release@v3.0.4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -245,7 +245,7 @@ jobs:
           fail_on_unmatched_files: true
           body_path: owrt/release.md
 
-      - name: Delete Old Releases
+      - name: 删除旧发布
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -271,14 +271,14 @@ jobs:
             fi
           done < "$RUNNER_TEMP/redmiax6000-releases.tsv"
 
-      - name: Delete Old Workflows
+      - name: 删除旧运行记录
         uses: Mattraks/delete-workflow-runs@v2.1.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           retain_days: 3
           keep_minimum_runs: 1
 
-      - name: Upload Build Logs
+      - name: 上传构建日志
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:

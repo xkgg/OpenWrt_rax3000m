@@ -40,12 +40,12 @@ jobs:
       contents: write
       actions: write
     steps:
-      - name: Checkout project
+      - name: 检出项目
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - name: Prepare build environment
+      - name: 初始化环境
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -71,7 +71,7 @@ jobs:
           sudo apt-get clean
           df -h
 
-      - name: Prepare scripts and metadata
+      - name: 初始化构建信息
         run: |
           set -euo pipefail
           test -s "Config/$OWRT_TARGET.txt"
@@ -89,14 +89,14 @@ jobs:
           kernel_ver=$(echo "$REPO_BRANCH" | grep -oE '[0-9]+\.[0-9]+' | tail -n 1 || true)
           echo "OWRT_KERNEL_VER=${kernel_ver:-6.6}" >> "$GITHUB_ENV"
 
-      - name: Clone firmware source
+      - name: 克隆固件源码
         run: |
           set -euo pipefail
           git clone --depth 30 --single-branch --branch "$REPO_BRANCH" "$OWRT_URL" owrt
           echo "OWRT_COMMIT=$(git -C owrt rev-parse HEAD)" >> "$GITHUB_ENV"
           echo 'src-git smpackage https://github.com/kenzok8/small' >> owrt/feeds.conf.default
 
-      - name: Restore downloaded sources
+      - name: 恢复下载缓存
         id: downloads-cache
         uses: actions/cache/restore@v6.1.0
         env:
@@ -108,7 +108,7 @@ jobs:
             rax3000m-dl-${{ runner.os }}-${{ hashFiles('Config/RAX3000m.txt', 'Scripts/*.sh') }}-
             rax3000m-dl-${{ runner.os }}-
 
-      - name: Update feeds and apply custom settings
+      - name: 更新软件源并应用自定义设置
         working-directory: owrt
         run: |
           set -euo pipefail
@@ -147,7 +147,7 @@ jobs:
             sed -n '/^GO_VERSION_/p' feeds/packages/lang/golang/golang/Makefile
           } > logs/source-info.txt
 
-      - name: Download packages
+      - name: 下载软件包
         working-directory: owrt
         run: |
           set -euo pipefail
@@ -155,7 +155,7 @@ jobs:
             make download -j1 V=s 2>&1 | tee logs/download-retry.log
           fi
 
-      - name: Save downloaded sources
+      - name: 保存下载缓存
         if: steps.downloads-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
@@ -163,7 +163,7 @@ jobs:
           path: owrt/dl
           key: ${{ steps.downloads-cache.outputs.cache-primary-key }}
 
-      - name: Compile firmware
+      - name: 编译固件
         working-directory: owrt
         run: |
           set -euo pipefail
@@ -172,7 +172,7 @@ jobs:
           fi
           df -h
 
-      - name: Package firmware
+      - name: 打包固件
         working-directory: owrt
         run: |
           set -euo pipefail
@@ -201,7 +201,7 @@ jobs:
             [[ -n "$kernel_ver" ]] && echo "OWRT_KERNEL_VER=$kernel_ver" >> "$GITHUB_ENV"
           fi
 
-      - name: Generate release notes
+      - name: 生成发布说明
         working-directory: owrt
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -209,7 +209,7 @@ jobs:
           set -euo pipefail
           bash -e "$GITHUB_WORKSPACE/Scripts/ReleaseNotes.sh"
 
-      - name: Upload firmware artifact
+      - name: 上传固件产物
         uses: actions/upload-artifact@v7.0.2
         with:
           name: firmware-${{ env.OWRT_TARGET }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -218,7 +218,7 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-      - name: Publish firmware
+      - name: 发布固件
         if: success() && (github.event_name == 'schedule' || inputs.publish)
         uses: softprops/action-gh-release@v3.0.4
         with:
@@ -233,7 +233,7 @@ jobs:
           fail_on_unmatched_files: true
           body_path: owrt/release.md
 
-      - name: Cleanup old releases (keep 3 days)
+      - name: 删除旧发布（保留3天）
         if: github.event_name == 'schedule' || inputs.publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -262,7 +262,7 @@ jobs:
             fi
           done < "$RUNNER_TEMP/rax3000m-releases.tsv"
 
-      - name: Cleanup old workflow runs (keep 3 days)
+      - name: 删除旧运行记录（保留3天）
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -289,7 +289,7 @@ jobs:
             done < "$RUNNER_TEMP/rax3000m-runs.tsv"
           fi
 
-      - name: Upload build logs
+      - name: 上传构建日志
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:

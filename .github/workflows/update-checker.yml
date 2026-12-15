@@ -11,50 +11,68 @@
 
 name: Update Checker
 
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */18 * * *"
+
 env:
   REPO_URL: https://github.com/openwrt/openwrt
   REPO_BRANCH: master
 
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: 0 */18 * * *
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: update-checker
+  cancel-in-progress: true
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
+      - name: 获取上游提交
+        id: getHash
+        run: |
+          set -euo pipefail
+          commit_hash=$(git ls-remote "${REPO_URL}" "refs/heads/${REPO_BRANCH}" | awk '{print $1}')
+          test -n "${commit_hash}"
+          echo "commitHash=${commit_hash}" >> "${GITHUB_OUTPUT}"
 
-    - name: Get Commit Hash
-      id: getHash
-      run: |
-        git clone --depth 1 $REPO_URL -b $REPO_BRANCH .
-        echo "::set-output name=commitHash::$(git rev-parse HEAD)"
+      - name: 恢复已检查提交
+        id: cacheHash
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: .commitHash
+          key: HEAD-${{ steps.getHash.outputs.commitHash }}
 
-    - name: Compare Commit Hash
-      id: cacheHash
-      uses: actions/cache@v4
-      with:
-        path: .commitHash
-        key: HEAD-${{ steps.getHash.outputs.commitHash }}
+      - name: 保存最新提交
+        if: steps.cacheHash.outputs.cache-hit != 'true'
+        run: |
+          printf '%s\n' "${{ steps.getHash.outputs.commitHash }}" > .commitHash
 
-    - name: Save New Commit Hash
-      if: steps.cacheHash.outputs.cache-hit != 'true'
-      run: |
-        echo ${{ steps.getHash.outputs.commitHash }} | tee .commitHash
+      - name: 触发构建
+        if: steps.cacheHash.outputs.cache-hit != 'true'
+        uses: peter-evans/repository-dispatch@v3
+        with:
+          token: ${{ secrets.ACTIONS_TRIGGER_PAT }}
+          event-type: Source Code Update
+          client-payload: '{"ref": "${{ github.ref }}", "sha": "${{ github.sha }}"}'
 
-    - name: Trigger build
-      if: steps.cacheHash.outputs.cache-hit != 'true'
-      uses: peter-evans/repository-dispatch@v2
-      with:
-        token: ${{ secrets.ACTIONS_TRIGGER_PAT }}
-        event-type: Source Code Update
-        client-payload: '{"ref": "${{ github.ref }}", "sha": "${{ github.sha }}"}'
+      - name: 保存已检查提交
+        if: success() && steps.cacheHash.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .commitHash
+          key: HEAD-${{ steps.getHash.outputs.commitHash }}
 
-
-    - name: Delete workflow runs
-      uses: GitRML/delete-workflow-runs@main
-      with:
-        retain_days: 1
-        keep_minimum_runs: 1
+      - name: 删除旧运行记录
+        if: always()
+        continue-on-error: true
+        uses: Mattraks/delete-workflow-runs@v2.1.0
+        with:
+          retain_days: 1
+          keep_minimum_runs: 1
