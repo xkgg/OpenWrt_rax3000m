@@ -54,27 +54,31 @@ download_openclash_core() {
   fi
 }
 
-# 安装 OpenClash、GEO 数据和 Meta/Smart 双内核
-install_openclash() {
-  local openclash_dir="OpenClash"
-  local openclash_root="${openclash_dir}/luci-app-openclash/root/etc/openclash"
-  local config_file="../.config"
+# 克隆 OpenClash 开发分支
+prepare_openclash() {
+  git clone --depth=1 --single-branch --branch "dev" https://github.com/vernesong/OpenClash.git ./OpenClash
+}
+
+# 严格读取 OpenWrt 主目录下的 .config，安装 OpenClash 内核和 GEO 数据
+install_openclash_core() {
+  local config_file="${owrt_root}/.config"
+  local openclash_root="${package_dir}/OpenClash/luci-app-openclash/root/etc/openclash"
   local arch_packages
   local core_arch
   local geo_mmdb="https://github.com/alecthw/mmdb_china_ip_list/raw/release/lite/Country.mmdb"
   local geo_site="https://github.com/Loyalsoldier/v2ray-rules-dat/raw/release/geosite.dat"
   local geo_ip="https://github.com/Loyalsoldier/v2ray-rules-dat/raw/release/geoip.dat"
 
-  # 克隆 OpenClash 开发分支
-  git clone --depth=1 --single-branch --branch "dev" https://github.com/vernesong/OpenClash.git "$openclash_dir"
-
-  # 优先读取已生成的 .config；如果还没有生成，则读取仓库中的目标配置
   if [[ ! -s "$config_file" ]]; then
-    config_file="${GITHUB_WORKSPACE:-../..}/Config/${OWRT_TARGET}.txt"
-  fi
-  if [[ ! -s "$config_file" ]]; then
-    echo "找不到 OpenWrt 配置文件：$config_file" >&2
+    echo "未找到 OpenWrt 主目录下的 .config：$config_file" >&2
+    echo "请先执行 make defconfig 生成最终配置" >&2
     return 1
+  fi
+
+  # 只有 OpenClash 被编译进固件时，才预置内核
+  if ! grep -qx 'CONFIG_PACKAGE_luci-app-openclash=y' "$config_file"; then
+    echo "::notice::未检测到 luci-app-openclash 配置为编译进固件，跳过 OpenClash 内核下载"
+    return 0
   fi
 
   arch_packages=$(sed -n 's/^CONFIG_TARGET_ARCH_PACKAGES="\([^"]*\)"[[:space:]]*$/\1/p' "$config_file" | head -n 1)
@@ -142,19 +146,43 @@ install_openclash() {
   )
 }
 
-install_openclash
+# ==============================
+# 第三方插件
+# ==============================
 
-# ==============================
-# PassWall
-# ==============================
-git clone --depth=1 --single-branch --branch "main" https://github.com/Openwrt-Passwall/openwrt-passwall.git ./pw_luci
-git clone --depth=1 --single-branch --branch "main" https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git ./pw_packages
+# 在 make defconfig 前准备 OpenClash、PassWall 和 FRP
+prepare_plugins() {
+  cd "$package_dir"
 
-# ==============================
-# FRP
-# ==============================
-# 使用 kenzok8/small-package 中的新版 FRP，替换仓库旧版
-git clone --depth=1 --filter=blob:none --sparse https://github.com/kenzok8/small-package.git ./spkg-frp
-git -C ./spkg-frp sparse-checkout set frp
-cp -r ./spkg-frp/frp ./frp
-rm -rf ./spkg-frp
+  # OpenClash
+  prepare_openclash
+
+  # PassWall
+  git clone --depth=1 --single-branch --branch "main" https://github.com/Openwrt-Passwall/openwrt-passwall.git ./pw_luci
+  git clone --depth=1 --single-branch --branch "main" https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git ./pw_packages
+
+  # FRP：使用 kenzok8/small-package 中的新版 FRP，替换仓库旧版
+  git clone --depth=1 --filter=blob:none --sparse https://github.com/kenzok8/small-package.git ./spkg-frp
+  git -C ./spkg-frp sparse-checkout set frp
+  cp -r ./spkg-frp/frp ./frp
+  rm -rf ./spkg-frp
+}
+
+# 根据脚本位置定位仓库和 OpenWrt 主目录
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "${script_dir}/.." && pwd)"
+owrt_root="${repo_root}/owrt"
+package_dir="${owrt_root}/package"
+
+case "${1:-}" in
+  prepare)
+    prepare_plugins
+    ;;
+  openclash-core)
+    install_openclash_core
+    ;;
+  *)
+    echo "用法：$0 {prepare|openclash-core}" >&2
+    exit 1
+    ;;
+esac

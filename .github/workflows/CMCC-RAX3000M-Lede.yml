@@ -120,7 +120,7 @@ jobs:
           ./scripts/feeds install -a 2>&1 | tee logs/feeds-install.log
           (
             cd package
-            bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh"
+            bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh" prepare
           ) 2>&1 | tee logs/plugins.log
           cp "$GITHUB_WORKSPACE/Config/$OWRT_TARGET.txt" .config
           bash -e "$GITHUB_WORKSPACE/Scripts/Extras.sh"
@@ -146,6 +146,12 @@ jobs:
             echo "golang_commit=$(git -C feeds/packages/lang/golang rev-parse HEAD)"
             sed -n '/^GO_VERSION_/p' feeds/packages/lang/golang/golang/Makefile
           } > logs/source-info.txt
+
+      - name: 安装 OpenClash 内核
+        working-directory: owrt
+        run: |
+          set -euo pipefail
+          bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh" openclash-core 2>&1 | tee logs/openclash-core.log
 
       - name: 下载软件包
         working-directory: owrt

@@ -133,7 +133,7 @@ jobs:
           find package/feeds -xtype l -delete
           find package/feeds/ -iname "*mentohust*" -exec rm -rf {} + || true
           cd ./package
-          bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh"
+          bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh" prepare
 
       - name: 应用自定义设置
         run: |
@@ -159,6 +159,12 @@ jobs:
             exit 1
           fi
           rm -f "$defconfig_log"
+
+      - name: 安装 OpenClash 内核
+        run: |
+          set -euo pipefail
+          cd ./owrt
+          bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh" openclash-core
 
       - name: 下载软件包
         run: |
