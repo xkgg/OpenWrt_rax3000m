@@ -1,56 +1,160 @@
 #!/bin/bash
 set -eo pipefail
 
+# 通用下载函数
 download() {
-  curl --fail --location --retry 5 --retry-delay 3 --connect-timeout 30 --max-time 600 --output "$1" "$2"
+  local output="$1" url="$2"
+  curl --fail --location --retry 5 --retry-delay 3 --connect-timeout 30 --max-time 600 --output "$output" "$url"
 }
 
-#Design Theme
+# ==============================
+# 主题（按需启用）
+# ==============================
+
+# 设计主题
 #git clone --depth=1 --single-branch --branch $(echo $OWRT_URL | grep -iq "lede" && echo "main" || echo "js") https://github.com/gngpp/luci-theme-design.git
 #git clone --depth=1 --single-branch https://github.com/gngpp/luci-app-design-config.git
 #sed -i 's/dark/light/g' luci-app-design-config/root/etc/config/design
-#Argon Theme
+
+# Argon 主题
 #git clone --depth=1 --single-branch --branch $(echo $OWRT_URL | grep -iq "lede" && echo "18.06" || echo "master") https://github.com/jerrykuku/luci-theme-argon.git
 #git clone --depth=1 --single-branch --branch $(echo $OWRT_URL | grep -iq "lede" && echo "18.06" || echo "master") https://github.com/jerrykuku/luci-app-argon-config.git
 
-#Open Clash
-git clone --depth=1 --single-branch --branch "dev" https://github.com/vernesong/OpenClash.git
-#Pass Wall
+# ==============================
+# OpenClash
+# ==============================
+
+# 下载 OpenClash 内核，并使用官方 checksums.txt 校验
+download_openclash_core() {
+  local core_type="$1" output="$2" core_arch="$3"
+  local base_url="https://raw.githubusercontent.com/vernesong/OpenClash/core/dev/${core_type}"
+  local archive_name="clash-${core_arch}.tar.gz"
+  local checksums_file="${output}.checksums"
+  local expected actual
+
+  download "$checksums_file" "${base_url}/checksums.txt"
+
+  expected=$(awk -v file="./${archive_name}" '$2 == file {print $1; exit}' "$checksums_file")
+  if [[ -z "$expected" ]]; then
+    echo "未找到 OpenClash ${core_type} 内核的校验值：${archive_name}" >&2
+    return 1
+  fi
+
+  download "$output" "${base_url}/${archive_name}"
+
+  actual=$(sha256sum "$output" | awk '{print $1}')
+  if [[ "$actual" != "$expected" ]]; then
+    echo "OpenClash ${core_type} 内核校验失败：${archive_name}" >&2
+    return 1
+  fi
+
+  if ! gzip -t "$output"; then
+    echo "OpenClash ${core_type} 内核压缩包损坏：${archive_name}" >&2
+    return 1
+  fi
+}
+
+# 安装 OpenClash、GEO 数据和 Meta/Smart 双内核
+install_openclash() {
+  local openclash_dir="OpenClash"
+  local openclash_root="${openclash_dir}/luci-app-openclash/root/etc/openclash"
+  local config_file="../.config"
+  local arch_packages
+  local core_arch
+  local geo_mmdb="https://github.com/alecthw/mmdb_china_ip_list/raw/release/lite/Country.mmdb"
+  local geo_site="https://github.com/Loyalsoldier/v2ray-rules-dat/raw/release/geosite.dat"
+  local geo_ip="https://github.com/Loyalsoldier/v2ray-rules-dat/raw/release/geoip.dat"
+
+  # 克隆 OpenClash 开发分支
+  git clone --depth=1 --single-branch --branch "dev" https://github.com/vernesong/OpenClash.git "$openclash_dir"
+
+  # 优先读取已生成的 .config；如果还没有生成，则读取仓库中的目标配置
+  if [[ ! -s "$config_file" ]]; then
+    config_file="${GITHUB_WORKSPACE:-../..}/Config/${OWRT_TARGET}.txt"
+  fi
+  if [[ ! -s "$config_file" ]]; then
+    echo "找不到 OpenWrt 配置文件：$config_file" >&2
+    return 1
+  fi
+
+  arch_packages=$(sed -n 's/^CONFIG_TARGET_ARCH_PACKAGES="\([^"]*\)"[[:space:]]*$/\1/p' "$config_file" | head -n 1)
+  if [[ -z "$arch_packages" ]]; then
+    echo "配置文件中未找到 CONFIG_TARGET_ARCH_PACKAGES：$config_file" >&2
+    return 1
+  fi
+
+  # 按照 OpenClash 官方映射，将 OpenWrt 架构转换为内核架构
+  case "$arch_packages" in
+    aarch64_*) core_arch="linux-arm64" ;;
+    armeb_*) core_arch="" ;;
+    arm_*_neon*|arm_*_vfpv3*|arm_*_vfpv4*) core_arch="linux-armv7" ;;
+    arm_*_vfp*) core_arch="linux-armv6" ;;
+    arm*) core_arch="linux-armv5" ;;
+    i386_*) core_arch="linux-386" ;;
+    mips64el_*) core_arch="linux-mips64le" ;;
+    mips64_*) core_arch="linux-mips64" ;;
+    mips_*) core_arch="linux-mips-softfloat" ;;
+    mipsel_*) core_arch="linux-mipsle-softfloat" ;;
+    riscv64*) core_arch="linux-riscv64" ;;
+    loongarch64*|loongarch_*) core_arch="linux-loong64-abi2" ;;
+    x86_64) core_arch="linux-amd64-v1" ;;
+    *) core_arch="" ;;
+  esac
+
+  if [[ -z "$core_arch" ]]; then
+    echo "不支持的 OpenClash 内核架构：$arch_packages" >&2
+    return 1
+  fi
+
+  echo "::notice::检测到 luci-app-openclash 配置为编译进固件，下载架构为 ${core_arch} 的 OpenClash 内核"
+
+  (
+    cd "$openclash_root"
+
+    # 下载 GEO 数据
+    download ./Country.mmdb "$geo_mmdb"
+    download ./GeoSite.dat "$geo_site"
+    download ./GeoIP.dat "$geo_ip"
+
+    mkdir -p ./core
+    cd ./core
+
+    # 下载并安装 Smart 内核
+    download_openclash_core smart ./smart.tar.gz "$core_arch"
+    tar -zxf ./smart.tar.gz
+    if [[ ! -f ./clash ]]; then
+      echo "Smart 内核压缩包中没有 clash 文件" >&2
+      exit 1
+    fi
+    mv ./clash ./clash_smart
+
+    # 下载并安装 Meta 内核
+    download_openclash_core meta ./meta.tar.gz "$core_arch"
+    tar -zxf ./meta.tar.gz
+    if [[ ! -f ./clash ]]; then
+      echo "Meta 内核压缩包中没有 clash 文件" >&2
+      exit 1
+    fi
+    mv ./clash ./clash_meta
+
+    chmod +x ./clash_smart ./clash_meta
+    rm -f ./*.tar.gz ./*.checksums
+  )
+}
+
+install_openclash
+
+# ==============================
+# PassWall
+# ==============================
 git clone --depth=1 --single-branch --branch "main" https://github.com/Openwrt-Passwall/openwrt-passwall.git ./pw_luci
 git clone --depth=1 --single-branch --branch "main" https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git ./pw_packages
-#FRP (kenzok8/small-package新版0.70.1，替换原仓库旧版)
+
+# ==============================
+# FRP
+# ==============================
+# 使用 kenzok8/small-package 中的新版 FRP，替换仓库旧版
 git clone --depth=1 --filter=blob:none --sparse https://github.com/kenzok8/small-package.git ./spkg-frp
 git -C ./spkg-frp sparse-checkout set frp
 cp -r ./spkg-frp/frp ./frp
 rm -rf ./spkg-frp
-
-#预置OpenClash内核和GEO数据
-export CORE_smart=https://raw.githubusercontent.com/vernesong/OpenClash/core/dev/smart/clash-linux
-export CORE_MATE=https://raw.githubusercontent.com/vernesong/OpenClash/core/dev/meta/clash-linux
-
-export CORE_TYPE=$(echo $OWRT_TARGET | grep -Eiq "64|86" && echo "amd64" || echo "arm64")
-
-export GEO_MMDB=https://github.com/alecthw/mmdb_china_ip_list/raw/release/lite/Country.mmdb
-export GEO_SITE=https://github.com/Loyalsoldier/v2ray-rules-dat/raw/release/geosite.dat
-export GEO_IP=https://github.com/Loyalsoldier/v2ray-rules-dat/raw/release/geoip.dat
-
-cd ./OpenClash/luci-app-openclash/root/etc/openclash
-
-download ./Country.mmdb "$GEO_MMDB"
-download ./GeoSite.dat "$GEO_SITE"
-download ./GeoIP.dat "$GEO_IP"
-
-mkdir -p ./core
-cd ./core
-
-download ./smart.tar.gz "${CORE_smart}-${CORE_TYPE}.tar.gz"
-tar -zxf ./smart.tar.gz
-mv ./clash ./clash_smart
-
-download ./meta.tar.gz "${CORE_MATE}-${CORE_TYPE}.tar.gz"
-tar -zxf ./meta.tar.gz
-mv ./clash ./clash_meta
-
-
-
-chmod +x ./clash* ; rm -rf ./*.gz
