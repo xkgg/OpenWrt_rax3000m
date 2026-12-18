@@ -12,6 +12,7 @@ ip_addr="${OWRT_IP:-192.168.10.1}"
 default_pw="${OWRT_PW:-password}"
 build_date="${OWRT_DATE:-$(date +'%Y.%m.%d_%H.%M.%S')}"
 build_date_formatted="${build_date//_/ }"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 # 确定源码 Commit
 commit_hash="${OWRT_COMMIT:-$(git rev-parse HEAD 2>/dev/null || echo 'unknown')}"
@@ -77,6 +78,28 @@ if [[ -n "$workflow_commits" ]]; then
 ${workflow_commits}
 EOF
 )
+fi
+
+# 读取固件 manifest 中的主要插件版本
+plugin_section=""
+if plugin_table=$(bash "$script_dir/PluginVersions.sh"); then
+  if [[ -n "$plugin_table" ]]; then
+    plugin_section=$(cat <<EOF
+
+---
+
+### 插件版本
+
+> 版本号取自本次固件 manifest，仅列出主要插件；完整软件包清单见附件中的 \`*.manifest\` 文件。
+
+${plugin_table}
+EOF
+)
+  fi
+fi
+passwall_feature=""
+if grep -q '^| PassWall |' <<< "$plugin_table"; then
+  passwall_feature="、PassWall"
 fi
 
 # 获取文件校验信息
@@ -189,11 +212,12 @@ cat <<EOF > release.md
 ---
 
 ### 内置主要功能
-- **科学上网**：OpenClash（集成 Meta / Smart 双内核及 GEO 规则库）、PassWall
+- **科学上网**：OpenClash（集成 Meta / Smart 双内核及 GEO 规则库）${passwall_feature}
 - **网络加速**：Turbo ACC 网络加速（MTK 硬件转发 / BPF 加速）
 - **存储共享**：OpenList（Alist v3 文件列表）、文件传输管理、DiskMan 磁盘管理
 - **穿透远程**：FRP 内网穿透、DDNS-Go 动态域名解析、TTYD 终端命令行
 - **网络工具**：网络唤醒（WoL）、UPnP 端口映射服务
+${plugin_section}
 ${upstream_section}
 ${workflow_section}
 
