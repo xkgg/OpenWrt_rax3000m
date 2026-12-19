@@ -150,11 +150,30 @@ install_openclash_core() {
 # 第三方插件
 # ==============================
 
-# 准备 FRP，并固定到指定版本
+# 准备 FRP，每次构建使用最新稳定版
 prepare_frp() {
-  local frp_version="0.72.1"
+  local frp_version frp_release="1" frp_hash source_url tmp_file
+
+  frp_version="$(
+    git ls-remote --tags --refs https://github.com/fatedier/frp.git 'refs/tags/v*' \
+      | awk -F/ '$NF ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print substr($NF, 2) }' \
+      | sort -V \
+      | tail -n 1
+  )"
+  if [[ -z "$frp_version" ]]; then
+    echo "未能获取 FRP 最新版本号" >&2
+    return 1
+  fi
+
+  source_url="https://codeload.github.com/fatedier/frp/tar.gz/v${frp_version}"
+  tmp_file="$(mktemp "${TMPDIR:-/tmp}/frp-XXXXXX.tar.gz")"
+  trap 'rm -f "$tmp_file"' EXIT
+
+  download "$tmp_file" "$source_url"
+  gzip -t "$tmp_file"
+  frp_hash="$(sha256sum "$tmp_file" | awk '{print $1}')"
+
   local frp_release="1"
-  local frp_hash="9fcf620b4c56e2e6d5249ac771aa663cd41008c0de0dc63dbc24a3f891a48de1"
 
   git clone --depth=1 --filter=blob:none --sparse https://github.com/kenzok8/small-package.git ./spkg-frp
   git -C ./spkg-frp sparse-checkout set frp
@@ -162,7 +181,7 @@ prepare_frp() {
   cp -r ./spkg-frp/frp ./frp
   rm -rf ./spkg-frp
 
-  # small-package 上游可能仍停留在旧版本，这里固定到当前使用的 FRP 版本
+  # small-package 上游可能滞后，这里写入当次构建探测到的最新稳定版本与源码哈希
   sed -i -E "s/^PKG_VERSION:=.*/PKG_VERSION:=${frp_version}/" ./frp/Makefile
   sed -i -E "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${frp_release}/" ./frp/Makefile
   sed -i -E "s/^PKG_HASH:=.*/PKG_HASH:=${frp_hash}/" ./frp/Makefile
