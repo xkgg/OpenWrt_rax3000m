@@ -49,6 +49,8 @@ plugin_specs=(
   "网络唤醒 (WoL)|wol|luci-app-wol"
   "WRTBWMon 流量监控|luci-app-wrtbwmon|wrtbwmon"
   "Argon 主题|luci-theme-argon|luci-app-argon-config"
+  "QuickStart|luci-app-quickstart|quickstart"
+  "Lucky|lucky|luci-app-lucky"
   "访问控制|luci-app-accesscontrol"
   "文件传输|luci-app-filetransfer"
 )

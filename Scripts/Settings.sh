@@ -4,22 +4,29 @@
 find ./feeds/luci/ -type d \( -name '*design*' -o -name '*openclash*' \) -prune -exec rm -rf -- {} +
 #删除冲突argon插件附属inas
 
-rm -rf feeds/smpackage/{base-files,dnsmasq,firewall*,fullconenat,libnftnl,nftables,ppp,opkg,ucl,upx,vsftpd-alt,miniupnpd-iptables,wireless-regdb}
-# 删除 feeds/smpackage 中与官方源冲突、存在循环依赖或缺失依赖的软件包
-rm -rf feeds/smpackage/{alist,luci-app-alist,luci-app-openlist,frp}
-rm -rf feeds/smpackage/{UA2F,oaf,open-app-filter,openwrt-minieap,openwrt-natmap,luci-app-natmap,luci-app-ipsec-server,luci-app-nat6-helper,luci-app-torbp,luci-app-socat}
-rm -rf feeds/smpackage/{kaiplus,luci-app-kaiplus,luci-app-bandwidthd,luci-app-dogcom,luci-app-gowebdav,luci-app-nginx-pingos,luci-app-sunpanel,sunpanel,natflow}
+rm -rf package/smpackage/{base-files,dnsmasq,firewall*,fullconenat,libnftnl,nftables,ppp,opkg,ucl,upx,vsftpd-alt,miniupnpd-iptables,wireless-regdb}
+# 删除 package/smpackage 中与官方源冲突、存在循环依赖或缺失依赖的软件包
+rm -rf package/smpackage/{alist,luci-app-alist,luci-app-openlist,frp}
+rm -rf package/smpackage/{UA2F,oaf,open-app-filter,openwrt-minieap,openwrt-natmap,luci-app-natmap,luci-app-ipsec-server,luci-app-nat6-helper,luci-app-torbp,luci-app-socat}
+rm -rf package/smpackage/{kaiplus,luci-app-kaiplus,luci-app-bandwidthd,luci-app-dogcom,luci-app-gowebdav,luci-app-nginx-pingos,luci-app-sunpanel,sunpanel,natflow}
 # 删除引起 Kconfig 递归依赖 (recursive dependency detected) 的重复与冲突包
-rm -rf feeds/smpackage/{MentoHUST-OpenWrt-ipk,mentohust,luci-app-mentohust}
+rm -rf package/smpackage/{MentoHUST-OpenWrt-ipk,mentohust,luci-app-mentohust}
+rm -rf package/smpackage/luci-app-openclash
 rm -rf feeds/packages/net/mentohust
 rm -rf feeds/luci/applications/luci-app-mentohust
 rm -rf feeds/packages/net/{dnsdist,snort3,knot-resolver,openappid}
+# 删除官方 feed 中的旧 DDNS-Go 与 Argon，改用 kenzok8/openwrt-packages 直接克隆
+rm -rf feeds/packages/net/ddns-go
+rm -rf feeds/luci/applications/luci-app-ddns-go
+rm -rf feeds/luci/themes/luci-theme-argon
+rm -rf feeds/luci/applications/luci-app-argon-config
 # Keep mihomo as a single provider to avoid a luci-app-fchomo Kconfig cycle.
-if [[ -f feeds/smpackage/clashoo/Makefile ]]; then
-  sed -i -E 's/^([[:space:]]*PROVIDES:=)mihomo([[:space:]]|$)/\1\2/' feeds/smpackage/clashoo/Makefile
+if [[ -f package/smpackage/clashoo/Makefile ]]; then
+  sed -i -E 's/^([[:space:]]*PROVIDES:=)mihomo([[:space:]]|$)/\1\2/' package/smpackage/clashoo/Makefile
 fi
 rm -rf feeds/packages/net/frp
-# FRP 0.70.1 & Alist >= 3.66.0 require Go >= 1.25; replace the complete OpenWrt Go package.
+# FRP 0.72.1 requires Go 1.26; Alist >= 3.66.0 also needs a newer Go toolchain.
+# Replace the complete OpenWrt Go package with the kenzok8/golang 1.26 branch.
 rm -rf feeds/packages/lang/golang
 git clone --depth=1 --single-branch --branch 1.26 \
   https://github.com/kenzok8/golang.git feeds/packages/lang/golang

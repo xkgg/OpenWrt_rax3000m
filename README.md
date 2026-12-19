@@ -86,11 +86,13 @@ sha256sum -c sha256sums
 | EQoS MTK | ✓ | ✓ |
 | MTWiFi 配置 | ✓ | ✓ |
 | WRTBWMon 流量监控 | ✓ | - |
-| FRP 内网穿透 | ✓ | ✓ |
+| FRP 0.72.1 内网穿透 | ✓ | ✓ |
 | DDNS-Go | ✓ | ✓ |
 | TTYD 终端 | ✓ | ✓ |
 | UPnP / WoL | ✓ | ✓ |
 | Argon 主题与配置页 | ✓ | ✓ |
+| QuickStart 快速向导 | ✓ | - |
+| Lucky | ✓ | - |
 
 > PassWall 源码会在构建准备阶段被克隆，但当前两个主力 `.config` 均未选中 `luci-app-passwall`，因此不会默认编入固件。
 

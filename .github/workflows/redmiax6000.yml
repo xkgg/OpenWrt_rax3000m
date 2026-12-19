@@ -116,7 +116,8 @@ jobs:
       - name: 加载自定义软件源
         run: |
           cd ./owrt
-          echo 'src-git smpackage https://github.com/kenzok8/small' >> feeds.conf.default
+          git clone --depth=1 --single-branch --branch master \
+            https://github.com/kenzok8/small.git ./package/smpackage
 
       - name: 更新软件源
         run: |

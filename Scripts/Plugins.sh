@@ -150,6 +150,48 @@ install_openclash_core() {
 # 第三方插件
 # ==============================
 
+# 准备 FRP，并固定到指定版本
+prepare_frp() {
+  local frp_version="0.72.1"
+  local frp_release="1"
+  local frp_hash="9fcf620b4c56e2e6d5249ac771aa663cd41008c0de0dc63dbc24a3f891a48de1"
+
+  git clone --depth=1 --filter=blob:none --sparse https://github.com/kenzok8/small-package.git ./spkg-frp
+  git -C ./spkg-frp sparse-checkout set frp
+  rm -rf ./frp
+  cp -r ./spkg-frp/frp ./frp
+  rm -rf ./spkg-frp
+
+  # small-package 上游可能仍停留在旧版本，这里固定到当前使用的 FRP 版本
+  sed -i -E "s/^PKG_VERSION:=.*/PKG_VERSION:=${frp_version}/" ./frp/Makefile
+  sed -i -E "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${frp_release}/" ./frp/Makefile
+  sed -i -E "s/^PKG_HASH:=.*/PKG_HASH:=${frp_hash}/" ./frp/Makefile
+
+  grep -qx "PKG_VERSION:=${frp_version}" ./frp/Makefile
+  grep -qx "PKG_RELEASE:=${frp_release}" ./frp/Makefile
+  grep -qx "PKG_HASH:=${frp_hash}" ./frp/Makefile
+}
+
+# 直接从 kenzok8/openwrt-packages 拉取 DDNS-Go、Argon、QuickStart 与 Lucky
+prepare_openwrt_packages() {
+  git clone --depth=1 --single-branch --branch master \
+    --filter=blob:none --sparse \
+    https://github.com/kenzok8/openwrt-packages.git ./openwrt-packages
+
+  git -C ./openwrt-packages sparse-checkout set \
+    ddns-go \
+    luci-app-ddns-go \
+    luci-theme-argon \
+    luci-app-lucky \
+    lucky \
+    luci-app-quickstart \
+    quickstart \
+    luci-app-store \
+    luci-lib-taskd \
+    luci-lib-xterm \
+    taskd
+}
+
 # 在 make defconfig 前准备 OpenClash、PassWall 和 FRP
 prepare_plugins() {
   cd "$package_dir"
@@ -161,11 +203,11 @@ prepare_plugins() {
   git clone --depth=1 --single-branch --branch "main" https://github.com/Openwrt-Passwall/openwrt-passwall.git ./pw_luci
   git clone --depth=1 --single-branch --branch "main" https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git ./pw_packages
 
-  # FRP：使用 kenzok8/small-package 中的新版 FRP，替换仓库旧版
-  git clone --depth=1 --filter=blob:none --sparse https://github.com/kenzok8/small-package.git ./spkg-frp
-  git -C ./spkg-frp sparse-checkout set frp
-  cp -r ./spkg-frp/frp ./frp
-  rm -rf ./spkg-frp
+  # FRP
+  prepare_frp
+
+  # DDNS-Go、Argon、QuickStart 与 Lucky
+  prepare_openwrt_packages
 }
 
 # 根据脚本位置定位仓库和 OpenWrt 主目录

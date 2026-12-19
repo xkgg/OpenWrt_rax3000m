@@ -215,7 +215,7 @@ cat <<EOF > release.md
 - **科学上网**：OpenClash（集成 Meta / Smart 双内核及 GEO 规则库）${passwall_feature}
 - **网络加速**：Turbo ACC 网络加速（MTK 硬件转发 / BPF 加速）
 - **存储共享**：OpenList（Alist v3 文件列表）、文件传输管理、DiskMan 磁盘管理
-- **穿透远程**：FRP 内网穿透、DDNS-Go 动态域名解析、TTYD 终端命令行
+- **穿透远程**：FRP 0.72.1 内网穿透、DDNS-Go 动态域名解析、TTYD 终端命令行
 - **网络工具**：网络唤醒（WoL）、UPnP 端口映射服务
 ${plugin_section}
 ${upstream_section}
