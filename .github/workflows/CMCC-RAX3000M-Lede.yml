@@ -123,6 +123,7 @@ jobs:
             cd package
             bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh" prepare
           ) 2>&1 | tee logs/plugins.log
+          bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh" upnpd-config rax3000m 2>&1 | tee logs/upnpd-config.log
           cp "$GITHUB_WORKSPACE/Config/$OWRT_TARGET.txt" .config
           bash -e "$GITHUB_WORKSPACE/Scripts/Extras.sh"
           rust_makefile=feeds/packages/lang/rust/Makefile

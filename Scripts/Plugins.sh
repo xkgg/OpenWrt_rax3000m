@@ -209,6 +209,12 @@ prepare_openwrt_packages() {
     luci-lib-taskd \
     luci-lib-xterm \
     taskd
+
+  # 默认启用 Bing 在线壁纸
+  local argon_config=./openwrt-packages/luci-theme-argon/root/etc/config/argon
+  test -s "$argon_config"
+  sed -i -E "s/^([[:space:]]*option[[:space:]]+online_wallpaper[[:space:]]+)'[^']*'/\1'bing'/" "$argon_config"
+  grep -Eq "^[[:space:]]*option[[:space:]]+online_wallpaper[[:space:]]+'bing'[[:space:]]*$" "$argon_config"
 }
 
 # 在 make defconfig 前准备 OpenClash、PassWall 和 FRP
@@ -235,6 +241,82 @@ repo_root="$(cd -- "${script_dir}/.." && pwd)"
 owrt_root="${repo_root}/owrt"
 package_dir="${owrt_root}/package"
 
+# 按设备使用固定的 UPnP 默认配置
+prepare_upnpd_config() {
+  local target="${1:-rax3000m}"
+  local config="$owrt_root/feeds/packages/net/miniupnpd/files/upnpd.config"
+  local router_ip
+  local keep_stun=0
+
+  case "$target" in
+    rax3000m)
+      router_ip='192.168.10.1'
+      ;;
+    redmiax6000)
+      router_ip='192.168.31.1'
+      keep_stun=1
+      ;;
+    *)
+      echo "未知 UPnP 配置目标：$target" >&2
+      return 1
+      ;;
+  esac
+
+  test -s "$config"
+
+  sed -i \
+    -e 's/^\([[:space:]]*option[[:space:]]\+enabled[[:space:]]\+\)0[[:space:]]*$/\11/' \
+    -e 's/^\([[:space:]]*option[[:space:]]\+secure_mode[[:space:]]\+\)1[[:space:]]*$/\10/' \
+    "$config"
+
+  if (( keep_stun )); then
+    sed -i -E 's|^#([[:space:]]*option[[:space:]]+external_iface[[:space:]]+wan[[:space:]]*)$| \1|' "$config"
+  else
+    sed -i -E 's|^#([[:space:]]*option[[:space:]]+external_iface[[:space:]]+wan[[:space:]]*)$|\1|' "$config"
+  fi
+
+  if (( ! keep_stun )); then
+    sed -i \
+      -e '/^[[:space:]]*option[[:space:]]\+ipv6_disable[[:space:]]/s/1/0/' \
+      -e '/^[[:space:]]*option[[:space:]]\+use_stun[[:space:]]/d' \
+      -e '/^[[:space:]]*option[[:space:]]\+stun_host[[:space:]]/d' \
+      -e '/^[[:space:]]*option[[:space:]]\+stun_port[[:space:]]/d' \
+      -e '/^[[:space:]]*option[[:space:]]\+force_forwarding[[:space:]]/d' \
+      "$config"
+  fi
+
+  if ! grep -Eq '^[[:space:]]*option[[:space:]]+presentation_url[[:space:]]+' "$config"; then
+    if (( keep_stun )); then
+      sed -i -E "s|^([[:space:]]*option[[:space:]]+force_forwarding[[:space:]]+1[[:space:]]*)$|\1\n    option presentation_url 'http://${router_ip}'\n|" "$config"
+    else
+      sed -i -E "s|^([[:space:]]*option[[:space:]]+ipv6_disable[[:space:]]+[01][[:space:]]*)$|\1\n\toption presentation_url\t'http://${router_ip}'|" "$config"
+    fi
+  fi
+  sed -i -E "s|^([[:space:]]*option[[:space:]]+presentation_url[[:space:]]+)'[^']*'|\1'http://${router_ip}'|" "$config"
+
+  grep -Eq '^[[:space:]]*option[[:space:]]+enabled[[:space:]]+1[[:space:]]*$' "$config"
+  grep -Eq '^[[:space:]]*option[[:space:]]+secure_mode[[:space:]]+0[[:space:]]*$' "$config"
+  if (( keep_stun )); then
+    if ! grep -Eq '^[[:space:]]*option[[:space:]]+external_ip[[:space:]]+' "$config"; then
+      sed -i -E "s|^([[:space:]]*option[[:space:]]+secure_mode[[:space:]]+0[[:space:]]*)$|\1\n    option external_ip '8.8.8.8'|" "$config"
+    fi
+    sed -i -E "s|^([[:space:]]*option[[:space:]]+external_ip[[:space:]]+)'[^']*'|\1'8.8.8.8'|" "$config"
+  fi
+  grep -Eq '^[[:space:]]*option[[:space:]]+external_iface[[:space:]]+wan[[:space:]]*$' "$config"
+  grep -Eq "^[[:space:]]*option[[:space:]]+presentation_url[[:space:]]+'http://${router_ip//./\\.}'[[:space:]]*$" "$config"
+
+  if (( keep_stun )); then
+    grep -Eq '^[[:space:]]*option[[:space:]]+ipv6_disable[[:space:]]+1[[:space:]]*$' "$config"
+    grep -Eq '^[[:space:]]*option[[:space:]]+use_stun[[:space:]]+0[[:space:]]*$' "$config"
+    grep -Eq '^[[:space:]]*option[[:space:]]+stun_host[[:space:]]+stun\.miwifi\.com[[:space:]]*$' "$config"
+    grep -Eq '^[[:space:]]*option[[:space:]]+stun_port[[:space:]]+3478[[:space:]]*$' "$config"
+    grep -Eq '^[[:space:]]*option[[:space:]]+force_forwarding[[:space:]]+1[[:space:]]*$' "$config"
+  else
+    grep -Eq '^[[:space:]]*option[[:space:]]+ipv6_disable[[:space:]]+0[[:space:]]*$' "$config"
+    ! grep -Eq '^[[:space:]]*option[[:space:]]+(use_stun|stun_host|stun_port|force_forwarding)[[:space:]]' "$config"
+  fi
+}
+
 case "${1:-}" in
   prepare)
     prepare_plugins
@@ -242,8 +324,11 @@ case "${1:-}" in
   openclash-core)
     install_openclash_core
     ;;
+  upnpd-config)
+    prepare_upnpd_config "${2:-rax3000m}"
+    ;;
   *)
-    echo "用法：$0 {prepare|openclash-core}" >&2
+    echo "用法：$0 {prepare|openclash-core|upnpd-config [rax3000m|redmiax6000]}" >&2
     exit 1
     ;;
 esac

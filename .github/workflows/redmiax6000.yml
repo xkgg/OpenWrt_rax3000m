@@ -136,6 +136,12 @@ jobs:
           cd ./package
           bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh" prepare
 
+      - name: 应用 UPnP 默认配置
+        run: |
+          set -euo pipefail
+          cd ./owrt
+          bash -e "$GITHUB_WORKSPACE/Scripts/Plugins.sh" upnpd-config redmiax6000
+
       - name: 应用自定义设置
         run: |
           set -euo pipefail
