@@ -4,6 +4,7 @@ name: REDMI-AX6000
 on:
   # 自动编译：每天早上4点 (UTC 20:00)
   schedule:
+    # 每天北京时间 04:00 开始编译；cron 使用 UTC，比北京时间晚 8 小时。
     - cron: '0 20 * * *'
   # 手动编译
   workflow_dispatch:

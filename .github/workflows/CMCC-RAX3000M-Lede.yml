@@ -3,6 +3,7 @@ name: CMCC-RAX3000M-Lede
 on:
   schedule:
     # UTC 20:00 = Asia/Shanghai 04:00 the next day.
+    # 每天北京时间 04:00 开始编译。
     - cron: '0 20 * * *'
   workflow_dispatch:
     inputs:
