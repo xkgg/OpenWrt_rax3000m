@@ -210,6 +210,20 @@ prepare_openwrt_packages() {
     luci-lib-xterm \
     taskd
 
+  # 默认不随开机启动，避免首次刷入后自动运行 Lucky。
+  local lucky_config=./openwrt-packages/lucky/files/luckyuci
+  test -s "$lucky_config"
+  sed -i -E "s/^([[:space:]]*option[[:space:]]+enabled[[:space:]]+)'1'[[:space:]]*\$/\1'0'/" "$lucky_config"
+  grep -Eq "^[[:space:]]*option[[:space:]]+enabled[[:space:]]+'0'[[:space:]]*\$" "$lucky_config"
+
+  # procd 不继承 init 脚本里的 umask；用 shell 包装器让 Lucky 服务进程固定 077。
+  local lucky_init=./openwrt-packages/lucky/files/lucky.init
+  test -s "$lucky_init"
+  sed -i \
+    "s|^[[:space:]]*procd_set_param command \"\$PROG\" -cd \"\$config_dir\"[[:space:]]*\$|\tprocd_set_param command /bin/sh -c \x27umask 077; exec \"\$1\" -cd \"\$2\"\x27 sh \"\$PROG\" \"\$config_dir\"|" \
+    "$lucky_init"
+  grep -q 'umask 077; exec "$1" -cd "$2"' "$lucky_init"
+
   # 默认启用 Bing 在线壁纸
   local argon_config=./openwrt-packages/luci-theme-argon/root/etc/config/argon
   test -s "$argon_config"
