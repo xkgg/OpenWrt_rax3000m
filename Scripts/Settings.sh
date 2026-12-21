@@ -31,6 +31,14 @@ rm -rf feeds/packages/lang/golang
 git clone --depth=1 --single-branch --branch 1.26 \
   https://github.com/kenzok8/golang.git feeds/packages/lang/golang
 test -s feeds/packages/lang/golang/golang/Makefile
+
+# libxcrypt 4.4.36's gen-des-tables trips -Werror=format-nonliteral with
+# GCC 13.3's musl fortify headers. libxcrypt is build-only, so hardening is unnecessary.
+libxcrypt_makefile=feeds/packages/libs/libxcrypt/Makefile
+test -s "$libxcrypt_makefile"
+sed -i '/^PKG_BUILD_PARALLEL:=1$/a PKG_FORTIFY_SOURCE:=0' "$libxcrypt_makefile"
+grep -qx 'PKG_FORTIFY_SOURCE:=0' "$libxcrypt_makefile"
+echo "::notice::修复 libxcrypt 4.4.36 在 GCC 13.3 + musl fortify 头文件下的 -Werror 编译错误"
 #修改默认主题
 #sed -i "s/luci-theme-bootstrap/luci-theme-$OWRT_THEME/g" $(find ./feeds/luci/collections/ -type f -name "Makefile")
 #修改默认IP地址
