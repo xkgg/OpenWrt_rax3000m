@@ -83,11 +83,11 @@ sha256sum -c sha256sums
 | OpenList | ✓ | ✓ |
 | DiskMan 磁盘管理 | ✓ | - |
 | Turbo ACC | ✓ MTK 版本 | ✓ |
-| EQoS MTK | ✓ | ✓ |
+| EQoS MTK | ✓ | - |
 | MTWiFi 配置 | ✓ | ✓ |
 | WRTBWMon 流量监控 | ✓ | - |
 | FRP 0.72.1 内网穿透 | ✓ | ✓ |
-| DDNS-Go | ✓ | ✓ |
+| DDNS-Go | ✓ | - |
 | TTYD 终端 | ✓ | ✓ |
 | UPnP / WoL | ✓ | ✓ |
 | Argon 主题与配置页 | ✓ | ✓ |
