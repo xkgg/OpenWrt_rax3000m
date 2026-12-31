@@ -224,14 +224,21 @@ prepare_openwrt_packages() {
     "$lucky_init"
   grep -q 'umask 077; exec "$1" -cd "$2"' "$lucky_init"
 
-  # ddns-go 7.x 的 Go module 路径为 /v7；修正上游 Makefile 中残留的 /v6。
+  # ddns-go 的 Go module 路径必须与 PKG_VERSION 主版本一致。
+  # 上游新版本已改为动态生成，旧版本仍是固定的 /vN。
   local ddns_go_makefile=./openwrt-packages/ddns-go/Makefile
   local ddns_go_major
   test -s "$ddns_go_makefile"
   ddns_go_major="$(sed -nE 's/^PKG_VERSION:=([0-9]+)\..*$/\1/p' "$ddns_go_makefile" | head -n 1)"
   test -n "$ddns_go_major"
-  sed -i -E "s|^GO_PKG:=github\.com/jeessy2/ddns-go/v[0-9]+$|GO_PKG:=github.com/jeessy2/ddns-go/v${ddns_go_major}|" "$ddns_go_makefile"
-  grep -qx "GO_PKG:=github.com/jeessy2/ddns-go/v${ddns_go_major}" "$ddns_go_makefile"
+  if ! grep -Fq 'GO_PKG:=github.com/jeessy2/ddns-go/v$(firstword $(subst ., ,$(PKG_VERSION)))' "$ddns_go_makefile" &&
+     ! grep -qx "GO_PKG:=github.com/jeessy2/ddns-go/v${ddns_go_major}" "$ddns_go_makefile"; then
+    sed -i -E "s|^GO_PKG:=github\.com/jeessy2/ddns-go/v[0-9]+$|GO_PKG:=github.com/jeessy2/ddns-go/v${ddns_go_major}|" "$ddns_go_makefile"
+    if ! grep -qx "GO_PKG:=github.com/jeessy2/ddns-go/v${ddns_go_major}" "$ddns_go_makefile"; then
+      echo "::error::ddns-go 的 GO_PKG 与 PKG_VERSION 主版本不一致：$ddns_go_makefile" >&2
+      return 1
+    fi
+  fi
 
   # 默认启用 Bing 在线壁纸
   local argon_config=./openwrt-packages/luci-theme-argon/root/etc/config/argon
