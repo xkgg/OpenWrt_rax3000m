@@ -224,13 +224,45 @@ prepare_openwrt_packages() {
     "$lucky_init"
   grep -q 'umask 077; exec "$1" -cd "$2"' "$lucky_init"
 
-  # ddns-go 的 Go module 路径必须与 PKG_VERSION 主版本一致。
-  # 上游新版本已改为动态生成，旧版本仍是固定的 /vN。
+  # ddns-go 每次构建使用上游最新稳定版，并保证 Go module 路径与主版本一致。
   local ddns_go_makefile=./openwrt-packages/ddns-go/Makefile
-  local ddns_go_major
+  local ddns_go_version ddns_go_hash ddns_go_major ddns_tmp_file
   test -s "$ddns_go_makefile"
-  ddns_go_major="$(sed -nE 's/^PKG_VERSION:=([0-9]+)\..*$/\1/p' "$ddns_go_makefile" | head -n 1)"
-  test -n "$ddns_go_major"
+
+  ddns_go_version="$(
+    git ls-remote --tags --refs https://github.com/jeessy2/ddns-go.git 'refs/tags/v*' \
+      | awk -F/ '$NF ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print substr($NF, 2) }' \
+      | sort -V \
+      | tail -n 1
+  )"
+  if [[ -z "$ddns_go_version" ]]; then
+    echo "未能获取 ddns-go 最新版本号" >&2
+    return 1
+  fi
+
+  ddns_tmp_file="$(mktemp "${TMPDIR:-/tmp}/ddns-go-XXXXXX.tar.gz")"
+  download "$ddns_tmp_file" "https://codeload.github.com/jeessy2/ddns-go/tar.gz/v${ddns_go_version}"
+  gzip -t "$ddns_tmp_file"
+  ddns_go_hash="$(sha256sum "$ddns_tmp_file" | awk '{print $1}')"
+
+  # 源码 go.mod 的 module 路径必须与主版本一致，否则 GO_PKG 找不到包
+  ddns_go_major="${ddns_go_version%%.*}"
+  if ! tar -xzOf "$ddns_tmp_file" "ddns-go-${ddns_go_version}/go.mod" \
+      | grep -qx "module github.com/jeessy2/ddns-go/v${ddns_go_major}"; then
+    rm -f "$ddns_tmp_file"
+    echo "::error::ddns-go ${ddns_go_version} 源码 go.mod 模块路径与 /v${ddns_go_major} 不一致" >&2
+    return 1
+  fi
+  rm -f "$ddns_tmp_file"
+
+  # kenzok8 上游可能滞后，这里写入当次构建探测到的最新稳定版本与源码哈希
+  sed -i -E "s/^PKG_VERSION:=.*/PKG_VERSION:=${ddns_go_version}/" "$ddns_go_makefile"
+  sed -i -E "s/^PKG_RELEASE:=.*/PKG_RELEASE:=1/" "$ddns_go_makefile"
+  sed -i -E "s/^PKG_HASH:=.*/PKG_HASH:=${ddns_go_hash}/" "$ddns_go_makefile"
+  grep -qx "PKG_VERSION:=${ddns_go_version}" "$ddns_go_makefile"
+  grep -qx "PKG_HASH:=${ddns_go_hash}" "$ddns_go_makefile"
+
+  # GO_PKG 兼容：动态表达式已随主版本；旧的固定 /vN 需要改写
   if ! grep -Fq 'GO_PKG:=github.com/jeessy2/ddns-go/v$(firstword $(subst ., ,$(PKG_VERSION)))' "$ddns_go_makefile" &&
      ! grep -qx "GO_PKG:=github.com/jeessy2/ddns-go/v${ddns_go_major}" "$ddns_go_makefile"; then
     sed -i -E "s|^GO_PKG:=github\.com/jeessy2/ddns-go/v[0-9]+$|GO_PKG:=github.com/jeessy2/ddns-go/v${ddns_go_major}|" "$ddns_go_makefile"
@@ -239,6 +271,7 @@ prepare_openwrt_packages() {
       return 1
     fi
   fi
+  echo "ddns-go 已更新到 v${ddns_go_version}"
 
   # 默认启用 Bing 在线壁纸
   local argon_config=./openwrt-packages/luci-theme-argon/root/etc/config/argon
